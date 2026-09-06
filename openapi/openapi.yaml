@@ -1,0 +1,1593 @@
+openapi: 3.0.3
+info:
+  title: Camera Rental API
+  version: 0.1.0
+  description: Catalog, availability, booking, rental, admin, and notification API.
+servers:
+  - url: http://localhost:4000/api/v1
+security:
+  - cookieAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      tags: [health]
+      summary: Check whether the API process is alive
+      responses:
+        '200':
+          description: The API process is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivenessResponse'
+  /health/ready:
+    get:
+      security: []
+      tags: [health]
+      summary: Check whether required dependencies are configured
+      responses:
+        '200':
+          description: The API is ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: A required dependency is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+  /health/metrics:
+    get:
+      security: []
+      tags: [health]
+      summary: Expose process metrics for internal monitoring
+      responses:
+        '200':
+          description: Prometheus-compatible process metrics.
+          content:
+            text/plain:
+              schema:
+                type: string
+  /equipment:
+    get:
+      security: []
+      tags: [equipment]
+      summary: List published active equipment
+      parameters:
+        - in: query
+          name: category
+          schema:
+            type: string
+            enum: [camera, lens, audio, lighting]
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: featured
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Equipment list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentListResponse'
+  /equipment/{slug}:
+    get:
+      security: []
+      tags: [equipment]
+      summary: Read one published equipment item
+      parameters:
+        - in: path
+          name: slug
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Equipment details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EquipmentResponse'
+        '404':
+          description: Equipment was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /estimates:
+    post:
+      security: []
+      tags: [equipment]
+      summary: Calculate a server-authoritative rental estimate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateRequest'
+      responses:
+        '201':
+          description: Estimate calculated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstimateResponse'
+        '400':
+          description: Invalid input.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /availability/check:
+    post:
+      security: []
+      tags: [availability]
+      summary: Check equipment availability for an inclusive date range
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityRequest'
+      responses:
+        '201':
+          description: Availability result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponseEnvelope'
+        '429':
+          description: Public request rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /booking-requests:
+    post:
+      security: []
+      tags: [booking]
+      summary: Create a pending booking request
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreateRequest'
+      responses:
+        '201':
+          description: Request created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCreateResponse'
+        '400':
+          description: Invalid request or consent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Availability conflict or idempotency conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Public request rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /booking-status/{token}:
+    get:
+      security: []
+      tags: [booking]
+      summary: Read a customer-safe booking status
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Booking status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingStatusResponse'
+        '404':
+          description: Invalid status link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: The status link has expired and no booking details are disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Public request rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /inquiries:
+    post:
+      security: []
+      tags: [inquiries]
+      summary: Create a contact inquiry
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InquiryCreateRequest'
+      responses:
+        '201':
+          description: Inquiry created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InquiryCreateResponse'
+        '429':
+          description: Public request rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /public-settings:
+    get:
+      security: []
+      tags: [settings]
+      summary: Read public booking and contact settings
+      responses:
+        '200':
+          description: Public settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSettingsResponse'
+  /auth/login:
+    post:
+      security: []
+      tags: [auth]
+      summary: Authenticate an admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '429':
+          description: Login rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate the current admin session
+      responses:
+        '200':
+          description: Session rotated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current admin session
+      responses:
+        '204':
+          description: Session revoked.
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Read the current admin identity
+      responses:
+        '200':
+          description: Current admin.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthMeResponse'
+  /admin:
+    get:
+      tags: [admin]
+      summary: Read the admin action queue
+      responses:
+        '200':
+          description: Dashboard summary.
+          content:
+            application/json:
+               schema:
+                 $ref: '#/components/schemas/DashboardResponse'
+  /admin/users:
+    get:
+      tags: [admin]
+      summary: List managed admin users without password fields
+      responses:
+        '200':
+          description: Managed admin users.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserListResponse'
+    post:
+      tags: [admin]
+      summary: Create a managed admin user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserCreateRequest'
+      responses:
+        '201':
+          description: Admin user created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '409':
+          description: Email already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/users/{id}:
+    patch:
+      tags: [admin]
+      summary: Update an admin email, status, or password
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserUpdateRequest'
+      responses:
+        '200':
+          description: Admin user updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '404':
+          description: Admin user was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Duplicate email or no active admin would remain.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/equipment:
+    get:
+      tags: [admin]
+      summary: List all equipment
+      responses:
+        '200':
+          description: Equipment records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentListResponse'
+    post:
+      tags: [admin]
+      summary: Create equipment as a draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentWriteRequest'
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+  /admin/equipment/{id}:
+    get:
+      tags: [admin]
+      summary: Read full equipment details
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Equipment record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+    patch:
+      tags: [admin]
+      summary: Update equipment with optimistic concurrency
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentUpdateRequest'
+      responses:
+        '200':
+          description: Equipment updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+  /admin/equipment/{id}/publish:
+    post:
+      tags: [admin]
+      summary: Publish equipment
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Equipment published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+  /admin/equipment/{id}/unpublish:
+    post:
+      tags: [admin]
+      summary: Unpublish equipment
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Equipment unpublished.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+  /admin/equipment/{id}/archive:
+    post:
+      tags: [admin]
+      summary: Archive equipment
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Equipment archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEquipmentResponse'
+  /admin/equipment/{id}/images/presign:
+    post:
+      tags: [admin]
+      summary: Create a constrained image upload URL
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PresignImageRequest'
+      responses:
+        '201':
+          description: Upload URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresignImageResponse'
+        '503':
+          description: Object storage is not configured.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/equipment/{id}/images/upload/{uploadId}:
+    put:
+      tags: [media]
+      summary: Complete a local development image upload
+      description: Only the local storage provider accepts this API upload. S3 clients upload directly to the presigned URL.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - in: path
+          name: uploadId
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: Content-Type
+          required: true
+          schema:
+            type: string
+            enum: [image/jpeg, image/png, image/webp]
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '200':
+          description: Local upload stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '409':
+          description: Upload is invalid or the storage provider requires direct upload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /media/{key}:
+    get:
+      security: []
+      tags: [media]
+      summary: Serve a locally stored equipment image
+      parameters:
+        - in: path
+          name: key
+          required: true
+          description: URL-encoded storage key.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Image bytes.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '404':
+          description: Image was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/equipment/{id}/images:
+    post:
+      tags: [admin]
+      summary: Register a completed image upload
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterImageRequest'
+      responses:
+        '201':
+          description: Image registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/equipment/{id}/images/{imageId}:
+    delete:
+      tags: [admin]
+      summary: Remove an image
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - in: path
+          name: imageId
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Image removed.
+  /admin/equipment/{id}/blocks:
+    get:
+      tags: [admin]
+      summary: List manual availability blocks
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Blocks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockListResponse'
+    post:
+      tags: [admin]
+      summary: Add a manual availability block
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockRequest'
+      responses:
+        '201':
+          description: Block created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+  /admin/availability-blocks/{id}:
+    patch:
+      tags: [admin]
+      summary: Update a manual availability block
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockUpdateRequest'
+      responses:
+        '200':
+          description: Block updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlockResponse'
+    delete:
+      tags: [admin]
+      summary: Remove a manual availability block
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204':
+          description: Block removed.
+  /admin/booking-requests:
+    get:
+      tags: [admin]
+      summary: Filter booking requests
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: startDate
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: endDate
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Booking request list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminBookingListResponse'
+  /admin/booking-requests/{id}:
+    get:
+      tags: [admin]
+      summary: Read a booking request with conflicts and history
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Booking detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/booking-requests/{id}/approve:
+    post:
+      tags: [admin]
+      summary: Approve a request and create a rental atomically
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Approved booking and rental.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '409':
+          description: Availability conflict.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/booking-requests/{id}/reject:
+    post:
+      tags: [admin]
+      summary: Reject a pending request
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectBookingRequest'
+      responses:
+        '200':
+          description: Rejected booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/booking-requests/{id}/cancel:
+    post:
+      tags: [admin]
+      summary: Cancel a pending or approved request before pickup
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Cancelled booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/booking-requests/{id}/estimate:
+    patch:
+      tags: [admin]
+      summary: Adjust a pending estimate with a reason
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateAdjustmentRequest'
+      responses:
+        '200':
+          description: Estimate adjusted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/rentals:
+    get:
+      tags: [admin]
+      summary: Filter rentals
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: startDate
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: endDate
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Rental list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRentalListResponse'
+  /admin/rentals/{id}:
+    get:
+      tags: [admin]
+      summary: Read rental details and audit history
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Rental detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/rentals/{id}/pickup:
+    post:
+      tags: [admin]
+      summary: Record equipment pickup
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RentalActionRequest'
+      responses:
+        '200':
+          description: Rental picked up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/rentals/{id}/return:
+    post:
+      tags: [admin]
+      summary: Record equipment return
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RentalActionRequest'
+      responses:
+        '200':
+          description: Rental returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/rentals/{id}/cancel:
+    post:
+      tags: [admin]
+      summary: Cancel a confirmed rental
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Rental cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/calendar:
+    get:
+      tags: [admin]
+      summary: Return rentals and blocks for a date window
+      parameters:
+        - in: query
+          name: startDate
+          required: true
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: endDate
+          required: true
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: equipmentId
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Calendar data.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarResponse'
+  /admin/inquiries:
+    get:
+      tags: [admin]
+      summary: Filter inquiries
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: search
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Inquiry list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminInquiryListResponse'
+  /admin/inquiries/{id}:
+    get:
+      tags: [admin]
+      summary: Read an inquiry
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Inquiry detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+    patch:
+      tags: [admin]
+      summary: Assign, classify, or resolve an inquiry
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InquiryUpdateRequest'
+      responses:
+        '200':
+          description: Inquiry updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/email-deliveries:
+    get:
+      tags: [admin]
+      summary: Inspect notification delivery state
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Email delivery list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEmailListResponse'
+  /admin/email-deliveries/{id}/retry:
+    post:
+      tags: [admin]
+      summary: Retry an eligible email delivery
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Delivery retried.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+  /admin/settings:
+    get:
+      tags: [admin]
+      summary: Read business and booking settings
+      responses:
+        '200':
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsResponse'
+    patch:
+      tags: [admin]
+      summary: Update validated business and booking settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsUpdateRequest'
+      responses:
+        '200':
+          description: Settings updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsResponse'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: cr_session
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema:
+        type: string
+        maxLength: 120
+  schemas:
+    LivenessResponse:
+      type: object
+      required: [status, service, timestamp]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string }
+        timestamp: { type: string, format: date-time }
+    ReadinessResponse:
+      type: object
+      required: [status, checks, timestamp]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          required: [database, persistence]
+          properties:
+            database: { type: string, enum: [configured, not_configured] }
+            persistence: { type: string, enum: [memory, connected, unavailable] }
+        timestamp: { type: string, format: date-time }
+    EquipmentImage:
+      type: object
+      required: [id, storageKey, altText, sortOrder, isCover, url]
+      properties:
+        id: { type: string }
+        storageKey: { type: string }
+        altText: { type: string }
+        sortOrder: { type: integer, minimum: 0 }
+        isCover: { type: boolean }
+        url: { type: string }
+    Equipment:
+      type: object
+      required: [id, slug, name, brand, model, category, description, dailyRateMinor, depositMinor, currency, status, imageUrl, specifications, includedItems, isFeatured, images]
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        category: { type: string, enum: [camera, lens, audio, lighting] }
+        description: { type: string }
+        dailyRateMinor: { type: integer, format: int64, minimum: 0 }
+        depositMinor: { type: integer, format: int64, minimum: 0 }
+        currency: { type: string, enum: [PHP] }
+        status: { type: string, enum: [ACTIVE] }
+        imageUrl: { type: string }
+        specifications: { type: object, additionalProperties: { type: string } }
+        includedItems: { type: array, items: { type: string } }
+        isFeatured: { type: boolean }
+        images: { type: array, items: { $ref: '#/components/schemas/EquipmentImage' } }
+    AdminEquipment:
+      allOf:
+        - $ref: '#/components/schemas/Equipment'
+        - type: object
+          required: [inventoryCode, condition, version, createdAt, updatedAt]
+          properties:
+            status: { type: string, enum: [DRAFT, ACTIVE, MAINTENANCE, RETIRED] }
+            inventoryCode: { type: string }
+            serialNumber: { type: string }
+            condition: { type: string }
+            version: { type: integer }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    EquipmentListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Equipment' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    EquipmentResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/Equipment' } }
+    AdminEquipmentListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminEquipment' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    AdminEquipmentResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/AdminEquipment' } }
+    EquipmentWriteRequest:
+      type: object
+      required: [slug, name, brand, model, category, description, dailyRateMinor, inventoryCode]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        brand: { type: string }
+        model: { type: string }
+        category: { type: string, enum: [camera, lens, audio, lighting] }
+        description: { type: string }
+        dailyRateMinor: { type: integer, minimum: 0 }
+        depositMinor: { type: integer, minimum: 0 }
+        inventoryCode: { type: string }
+        serialNumber: { type: string }
+        condition: { type: string }
+        includedItems: { type: array, items: { type: string } }
+        specifications: { type: array, items: { type: object, required: [key, value], properties: { key: { type: string }, value: { type: string } } } }
+        isFeatured: { type: boolean }
+    EquipmentUpdateRequest:
+      allOf:
+        - $ref: '#/components/schemas/EquipmentWriteRequest'
+        - type: object
+          properties:
+            version: { type: integer, minimum: 1 }
+    EstimateRequest:
+      type: object
+      required: [equipmentIds, startDate, endDate]
+      properties:
+        equipmentIds: { type: array, minItems: 1, items: { type: string } }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+    EstimateLineItem:
+      type: object
+      required: [equipmentId, name, dailyRateMinor, chargeableDays, lineTotalMinor]
+      properties:
+        equipmentId: { type: string }
+        name: { type: string }
+        dailyRateMinor: { type: integer, format: int64, minimum: 0 }
+        chargeableDays: { type: integer, minimum: 1 }
+        lineTotalMinor: { type: integer, format: int64, minimum: 0 }
+    Estimate:
+      type: object
+      required: [startDate, endDate, chargeableDays, lineItems, subtotalMinor, currency]
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        chargeableDays: { type: integer, minimum: 1 }
+        lineItems: { type: array, items: { $ref: '#/components/schemas/EstimateLineItem' } }
+        subtotalMinor: { type: integer, format: int64, minimum: 0 }
+        currency: { type: string, enum: [PHP] }
+    EstimateResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/Estimate' } }
+    AvailabilityRequest:
+      type: object
+      required: [equipmentIds, startDate, endDate]
+      properties:
+        equipmentIds: { type: array, minItems: 1, items: { type: string } }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        excludeBookingId: { type: string }
+    AvailabilityItem:
+      type: object
+      required: [equipmentId, slug, name, available, reasons]
+      properties:
+        equipmentId: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        available: { type: boolean }
+        reasons: { type: array, items: { type: string, enum: [MANUAL_BLOCK, RENTAL] } }
+    AvailabilityResult:
+      type: object
+      required: [startDate, endDate, chargeableDays, data, available]
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        chargeableDays: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/AvailabilityItem' } }
+        available: { type: boolean }
+    AvailabilityResponseEnvelope:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/AvailabilityResult' } }
+    BookingCreateRequest:
+      allOf:
+        - $ref: '#/components/schemas/EstimateRequest'
+        - type: object
+          required: [customerName, email, mobile, intendedUse, termsAccepted, privacyAccepted]
+          properties:
+            customerName: { type: string }
+            email: { type: string, format: email }
+            mobile: { type: string }
+            company: { type: string }
+            intendedUse: { type: string }
+            customerNote: { type: string }
+            preferredPickupTime: { type: string, pattern: '^\\d{2}:\\d{2}$' }
+            termsAccepted: { type: boolean }
+            privacyAccepted: { type: boolean }
+            honeypot: { type: string }
+    BookingItem:
+      type: object
+      required: [equipmentId, name, dailyRateMinor, lineTotalMinor]
+      properties:
+        equipmentId: { type: string }
+        name: { type: string }
+        dailyRateMinor: { type: integer }
+        lineTotalMinor: { type: integer }
+    BookingStatus:
+      type: object
+      required: [referenceCode, status, customerName, startDate, endDate, items, subtotalMinor, adjustmentMinor, totalMinor, currency, expiresAt]
+      properties:
+        referenceCode: { type: string }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED] }
+        customerName: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        items: { type: array, items: { $ref: '#/components/schemas/BookingItem' } }
+        subtotalMinor: { type: integer }
+        adjustmentMinor: { type: integer }
+        totalMinor: { type: integer }
+        currency: { type: string }
+        decisionReason: { type: string }
+        expiresAt: { type: string, format: date-time }
+        rentalStatus: { type: string, enum: [CONFIRMED, PICKED_UP, RETURNED, OVERDUE, CANCELLED] }
+    BookingCreateResult:
+      allOf:
+        - $ref: '#/components/schemas/BookingStatus'
+        - type: object
+          required: [statusToken, statusUrl]
+          properties:
+            statusToken: { type: string }
+            statusUrl: { type: string }
+    BookingCreateResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/BookingCreateResult' } }
+    BookingStatusResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/BookingStatus' } }
+    AdminBooking:
+      allOf:
+        - $ref: '#/components/schemas/BookingStatus'
+        - type: object
+          required: [id, email, mobile, intendedUse, createdAt, updatedAt, version]
+          properties:
+            id: { type: string }
+            email: { type: string, format: email }
+            mobile: { type: string }
+            company: { type: string }
+            intendedUse: { type: string }
+            customerNote: { type: string }
+            preferredPickupTime: { type: string }
+            adminNote: { type: string }
+            decidedBy: { type: string }
+            decidedAt: { type: string, format: date-time }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            version: { type: integer }
+    AdminBookingListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminBooking' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    RejectBookingRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+        internalNote: { type: string }
+    EstimateAdjustmentRequest:
+      type: object
+      required: [adjustmentMinor, reason]
+      properties:
+        adjustmentMinor: { type: integer }
+        reason: { type: string }
+    RentalActionRequest:
+      type: object
+      properties:
+        note: { type: string }
+        condition: { type: object, additionalProperties: true }
+    Rental:
+      type: object
+      required: [id, bookingRequestId, status, plannedStart, plannedEnd, referenceCode, customerName, equipment]
+      properties:
+        id: { type: string }
+        bookingRequestId: { type: string }
+        status: { type: string, enum: [CONFIRMED, PICKED_UP, RETURNED, OVERDUE, CANCELLED] }
+        plannedStart: { type: string, format: date }
+        plannedEnd: { type: string, format: date }
+        pickedUpAt: { type: string, format: date-time }
+        returnedAt: { type: string, format: date-time }
+        referenceCode: { type: string }
+        customerName: { type: string }
+        equipment: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } }
+    AdminRentalListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    AvailabilityBlock:
+      type: object
+      required: [id, equipmentId, startDate, endDate, type, reason, createdBy, createdAt, updatedAt, version]
+      properties:
+        id: { type: string }
+        equipmentId: { type: string }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        type: { type: string, enum: [MAINTENANCE, OWNER_BLOCK, REPAIR, OTHER] }
+        reason: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer }
+    BlockRequest:
+      type: object
+      required: [startDate, endDate, type, reason]
+      properties:
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        type: { type: string, enum: [MAINTENANCE, OWNER_BLOCK, REPAIR, OTHER] }
+        reason: { type: string }
+    BlockUpdateRequest:
+      allOf:
+        - $ref: '#/components/schemas/BlockRequest'
+        - type: object
+          properties: { version: { type: integer } }
+    BlockResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/AvailabilityBlock' } }
+    BlockListResponse:
+      type: object
+      required: [data]
+      properties: { data: { type: array, items: { $ref: '#/components/schemas/AvailabilityBlock' } } }
+    CalendarResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [startDate, endDate, data]
+          properties:
+            startDate: { type: string, format: date }
+            endDate: { type: string, format: date }
+            data:
+              type: object
+              required: [blocks, rentals]
+              properties:
+                blocks: { type: array, items: { $ref: '#/components/schemas/AvailabilityBlock' } }
+                rentals: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+    InquiryCreateRequest:
+      type: object
+      required: [name, email, subject, message, privacyAccepted]
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        mobile: { type: string }
+        subject: { type: string }
+        message: { type: string }
+        privacyAccepted: { type: boolean }
+        honeypot: { type: string }
+    InquiryCreateResponse:
+      type: object
+      required: [data]
+      properties: { data: { type: object, required: [referenceCode, status], properties: { referenceCode: { type: string }, status: { type: string, enum: [NEW] } } } }
+    Inquiry:
+      type: object
+      required: [id, referenceCode, name, email, subject, message, status, createdAt, updatedAt, version]
+      properties:
+        id: { type: string }
+        referenceCode: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        mobile: { type: string }
+        subject: { type: string }
+        message: { type: string }
+        status: { type: string, enum: [NEW, OPEN, RESOLVED, SPAM] }
+        assignedTo: { type: string }
+        resolvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer }
+    InquiryUpdateRequest:
+      type: object
+      properties:
+        status: { type: string, enum: [NEW, OPEN, RESOLVED, SPAM] }
+        assignedTo: { type: string }
+        version: { type: integer }
+    AdminInquiryListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Inquiry' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    EmailDelivery:
+      type: object
+      required: [id, templateKey, recipient, entityType, entityId, idempotencyKey, status, attemptCount, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        templateKey: { type: string }
+        recipient: { type: string, format: email }
+        entityType: { type: string }
+        entityId: { type: string }
+        idempotencyKey: { type: string }
+        status: { type: string, enum: [QUEUED, PROCESSING, SENT, FAILED] }
+        attemptCount: { type: integer }
+        providerMessageId: { type: string }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        sentAt: { type: string, format: date-time }
+    AdminEmailListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/EmailDelivery' } }
+        meta: { type: object, required: [count], properties: { count: { type: integer } } }
+    PublicSettings:
+      type: object
+      required: [businessTimezone, currency, minRentalDays, maxAdvanceDays, bookingLeadDays, contactEmail, senderName, termsVersion, termsUrl, privacyUrl]
+      properties:
+        businessTimezone: { type: string }
+        currency: { type: string, enum: [PHP] }
+        minRentalDays: { type: integer }
+        maxAdvanceDays: { type: integer }
+        bookingLeadDays: { type: integer }
+        contactEmail: { type: string, format: email }
+        senderName: { type: string }
+        termsVersion: { type: string }
+        termsUrl: { type: string }
+        privacyUrl: { type: string }
+    PublicSettingsResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/PublicSettings' } }
+    Settings:
+      allOf:
+        - $ref: '#/components/schemas/PublicSettings'
+        - type: object
+          required: [version]
+          properties: { version: { type: integer } }
+    SettingsResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: '#/components/schemas/Settings' } }
+    SettingsUpdateRequest:
+      type: object
+      properties:
+        businessTimezone: { type: string }
+        minRentalDays: { type: integer }
+        maxAdvanceDays: { type: integer }
+        bookingLeadDays: { type: integer }
+        contactEmail: { type: string, format: email }
+        senderName: { type: string }
+        termsVersion: { type: string }
+        termsUrl: { type: string }
+        privacyUrl: { type: string }
+        version: { type: integer }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthUser:
+      type: object
+      required: [id, email, role]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [ADMIN] }
+    AuthSessionResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [user, csrfToken, expiresAt]
+          properties:
+            user: { $ref: '#/components/schemas/AuthUser' }
+            csrfToken: { type: string }
+            expiresAt: { type: string, format: date-time }
+    AuthMeResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object, required: [user], properties: { user: { $ref: '#/components/schemas/AuthUser' } } }
+    RecordResponse:
+      type: object
+      required: [data]
+      properties: { data: { type: object, additionalProperties: true } }
+    DashboardResponse:
+      type: object
+      required: [asOf, data]
+      properties:
+        asOf: { type: string, format: date-time }
+        data:
+          type: object
+          required: [pendingRequests, pickupsDueToday, returnsDueToday, overdueRentals, newInquiries, recentRequests, pickups, returns, overdue]
+          properties:
+            pendingRequests: { type: integer }
+            pickupsDueToday: { type: integer }
+            returnsDueToday: { type: integer }
+            overdueRentals: { type: integer }
+            newInquiries: { type: integer }
+            recentRequests: { type: array, items: { $ref: '#/components/schemas/AdminBooking' } }
+            pickups: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+            returns: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+            overdue: { type: array, items: { $ref: '#/components/schemas/Rental' } }
+    PresignImageRequest:
+      type: object
+      required: [contentType]
+      properties:
+        contentType: { type: string, pattern: '^image/(jpeg|png|webp)$' }
+    PresignImageResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [uploadId, storageKey, uploadUrl, expiresInSeconds, contentType]
+          properties:
+            uploadId: { type: string }
+            storageKey: { type: string }
+            uploadUrl: { type: string, format: uri }
+            expiresInSeconds: { type: integer, minimum: 60, maximum: 3600 }
+            contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+    RegisterImageRequest:
+      type: object
+      required: [storageKey, altText]
+      properties:
+        storageKey: { type: string }
+        altText: { type: string }
+        sortOrder: { type: integer, minimum: 0 }
+        isCover: { type: boolean }
+    AdminUser:
+      type: object
+      required: [id, email, status]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+    AdminUserListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+    AdminUserResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AdminUser' }
+    AdminUserCreateRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 12, maxLength: 200 }
+    AdminUserUpdateRequest:
+      type: object
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+        password: { type: string, minLength: 12, maxLength: 200 }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: true }
+            requestId: { type: string }

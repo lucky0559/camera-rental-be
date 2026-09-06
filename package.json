@@ -1,0 +1,52 @@
+{
+  "name": "camera-rental-be",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Camera Rental REST API and rental operations backend",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "worker": "node dist/worker.js",
+    "worker:once": "WORKER_RUN_ONCE=true node dist/worker.js",
+    "start:dev": "nest start --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "npm run typecheck",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "openapi:validate": "node scripts/validate-openapi.mjs",
+    "config:validate:production": "node scripts/validate-production-config.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "auth:hash": "node scripts/hash-admin-password.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1126.0",
+    "@aws-sdk/s3-request-presigner": "^3.1126.0",
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/swagger": "^11.0.0",
+    "@prisma/client": "^6.19.3",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "express": "^5.2.1",
+    "helmet": "^8.1.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@nestjs/testing": "^11.0.0",
+    "@types/express": "^5.0.1",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.13.10",
+    "jest": "^29.7.0",
+    "prisma": "^6.5.0",
+    "ts-jest": "^29.2.6",
+    "typescript": "^5.8.2"
+  }
+}

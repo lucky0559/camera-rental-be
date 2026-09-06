@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: camera_rental
+      POSTGRES_USER: camera_rental
+      POSTGRES_PASSWORD: camera_rental
+    ports:
+      - "5432:5432"
+    volumes:
+      - camera-rental-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U camera_rental -d camera_rental"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  camera-rental-postgres:
