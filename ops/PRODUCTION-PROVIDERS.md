@@ -1,132 +1,93 @@
-# Production provider setup: Cloudflare R2 + Brevo
+# Production provider setup: Cloudinary + Resend
 
-This project uses Cloudflare R2 for equipment images and Brevo for transactional email. R2 speaks the S3 API, so it reuses the existing `@aws-sdk/client-s3` storage code. Brevo is selected through the `EmailProvider` adapter and sends the existing text/HTML outbox payloads through `POST https://api.brevo.com/v3/smtp/email`.
+This is the dashboard-only setup for the direct-production deployment. The frontend can stay on Vercel. The API and notification worker need the provider secrets in their hosting platform's production secret manager; never place them in the frontend or Git.
 
-There is one direct production environment; do not create a standing staging service. Use an internal mailbox, synthetic equipment record, and a disposable database restore target for launch verification.
+Cloudinary replaces the previous Cloudflare R2/S3 media path. The API signs a short-lived browser `POST` to Cloudinary, so production image bytes do not pass through the API and no custom media domain is required. Resend delivers the durable email outbox.
 
 ## What you need before starting
 
-- A domain you control, for example `example.com`.
-- A deployed frontend HTTPS origin, for example `https://www.example.com`.
-- A deployed API HTTPS origin, for example `https://api.example.com`.
-- A production PostgreSQL URL.
-- Access to the production host's secret manager.
-- An internal mailbox that can receive the first controlled test email.
+- A Cloudinary account and one product environment.
+- A Resend account and a domain you control (a sending subdomain such as `mail.example.com` is recommended).
+- The deployed Vercel frontend URL, for example `https://camera-rental-fe-six.vercel.app`.
+- The deployed API HTTPS URL, for example `https://camera-rental-api.example.com`.
+- A production PostgreSQL URL and access to the API/worker secret settings.
+- An internal mailbox for one controlled email test.
 
-Never put API keys, database URLs, or the admin password in Git, this file, browser code, or chat.
+## 1. Cloudinary dashboard setup
 
-## 1. Create the Cloudflare R2 bucket
+1. Sign in to [Cloudinary Console](https://console.cloudinary.com/) and open the product environment used by this application.
+2. Open **Settings → Product environment → API Keys**. Copy the **Cloud name**, **API key**, and **API secret** into the API and worker secret manager as `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
+3. Do not create an unsigned upload preset for this flow. The backend returns a signed upload payload for each admin upload; the API secret must remain server-side.
+4. Leave `CLOUDINARY_PUBLIC_BASE_URL` empty unless you have a Cloudinary delivery base you intentionally manage. The application then builds URLs from `https://res.cloudinary.com/<cloud-name>/image/upload/f_auto,q_auto/...`.
+5. The application stores public IDs under `equipment/<equipment-id>/<uuid>`. Cloudinary image public IDs intentionally have no file extension; the delivery URL uses `f_auto,q_auto` to negotiate a browser-friendly format.
+6. If the browser reports a CORS error while uploading, review Cloudinary's [client-side upload CORS guidance](https://cloudinary.com/documentation/client_side_uploading). Do not expose the API secret or switch to an unrestricted unsigned preset as a workaround.
 
-1. Create or sign in to a Cloudflare account and enable R2 billing/subscription when the dashboard requests it. The free tier still requires an account and has monthly usage limits.
-2. Open **R2 object storage** in the Cloudflare dashboard, choose **Create bucket**, and use a globally unique production name such as `camera-rental-prod-<short-id>`.
-3. Keep the bucket private until the custom media domain is ready. Do not enable the `r2.dev` development URL for production; Cloudflare rate-limits it and labels it for non-production use.
-4. In the bucket's **Settings**, connect a custom domain such as `media.example.com`. The domain must be a zone in the same Cloudflare account. Connecting a custom domain makes the bucket publicly readable, so use a bucket containing only intended public equipment images.
-5. Add the R2 CORS policy from [`r2-cors.example.json`](r2-cors.example.json):
-   - Replace `https://www.example.com` with the exact frontend origin.
-   - Add the apex origin only if the frontend is also served there.
-   - In **Bucket → Settings → CORS Policy**, choose the JSON editor, paste the R2-shaped `rules` document, and save.
-   - If CORS changes do not appear through the custom domain, purge that hostname's cache before retesting.
-6. Add a lifecycle rule for abandoned objects if desired. The application stores objects under `equipment/`; use a retention period that matches your business policy.
+Cloudinary's signed upload contract requires the backend to sign every upload field except `file`, `cloud_name`, `resource_type`, and `api_key`; signatures use the account API secret and are valid for one hour. The application signs `public_id` and `timestamp`, then sends the file directly to the Cloudinary upload endpoint. See the [Upload API reference](https://cloudinary.com/documentation/image_upload_api_reference) and [signature documentation](https://cloudinary.com/documentation/authentication_signatures).
 
-Cloudflare references: [S3 compatibility](https://developers.cloudflare.com/r2/api/s3/api/), [custom domains/public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/), and [CORS](https://developers.cloudflare.com/r2/buckets/cors/).
+## 2. Resend dashboard setup
 
-## 2. Create least-privilege R2 credentials
+1. Sign in to [Resend](https://resend.com/) and open **Domains → Add Domain**.
+2. Add a sending subdomain such as `mail.example.com` (or use the apex domain if that is your policy). A subdomain keeps sending reputation separate from the website.
+3. Resend displays DNS records. At your DNS provider, add every record exactly as displayed—normally one SPF record and the DKIM records; add the DMARC record Resend recommends if your domain does not already publish one. Keep a single SPF record for the domain.
+4. Return to Resend and click **Verify**. Wait for DNS propagation until the domain is marked verified.
+5. Open **API Keys → Create API Key**. Name it `camera-rental-production`, choose the narrowest sending permission available, and copy the key once into the API and worker secret manager as `RESEND_API_KEY`.
+6. Use a sender address on the verified domain, for example `Camera Rental <bookings@mail.example.com>`, in `EMAIL_FROM`. Set `EMAIL_REPLY_TO` to the mailbox where staff should answer inquiries.
 
-1. In R2, choose **Manage R2 API Tokens** or **Create API token**.
-2. Name it `camera-rental-production` and grant **Object Read & Write** only for the production bucket.
-3. Copy the Access Key ID and Secret Access Key once into the production secret manager. Do not commit them or use them in the frontend.
-4. Copy your Cloudflare Account ID and use this S3 endpoint:
+Resend's `resend.dev` sender is for testing and should not be used for customer delivery. See [domain management](https://resend.com/docs/dashboard/domains/introduction), [API keys](https://resend.com/docs/dashboard/api-keys/introduction), and [send email](https://resend.com/docs/api-reference/emails/send-email).
 
-```text
-https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-```
+## 3. Production environment values
 
-R2 uses `auto` as the S3 region. The custom media hostname, not the API endpoint, is the value used for public image URLs.
-
-## 3. Create and authenticate the Brevo sender
-
-1. Create or sign in to a Brevo account and open **Settings → Senders, Domains, IPs → Domains**.
-2. Add a sending subdomain such as `mail.example.com` or `updates.example.com`. A subdomain keeps application reputation separate from the main website domain.
-3. Authenticate the domain using Brevo's guided flow. If manual DNS is required, add every Brevo code, DKIM, and DMARC record exactly as displayed by Brevo. Do not invent record values or combine multiple SPF records incorrectly.
-4. Wait for Brevo to show the domain as authenticated. DNS propagation can take up to 48 hours.
-5. Add a sender under **Senders** after authentication. Use an address such as `hello@mail.example.com` and set `EMAIL_FROM` to `Camera Rental <hello@mail.example.com>`.
-6. Set `EMAIL_REPLY_TO` to the mailbox where staff should answer inquiries, for example `support@example.com`.
-
-Brevo references: [domain authentication](https://help.brevo.com/hc/en-us/articles/12163873383186-Authenticate-your-domain-with-Brevo-Brevo-code-DKIM-DMARC) and [transactional email API](https://developers.brevo.com/reference/send-transac-email).
-
-## 4. Create the Brevo API key
-
-1. Open **Settings → API Keys** in Brevo.
-2. Create a key named `camera-rental-production`.
-3. Copy it once into the production secret manager as `BREVO_API_KEY`.
-4. Keep this key on the API and worker only. It must never be exposed through `NEXT_PUBLIC_*` variables or sent to the browser.
-
-The backend sends `api-key: <key>` to Brevo, includes `sender`, `to`, `subject`, `textContent`, and `htmlContent`, and records Brevo's returned `messageId` in the durable email outbox.
-
-## 5. Configure production secrets
-
-Set these values on the API and worker. The worker needs the same provider credentials because it delivers the outbox. Keep `EMAIL_WORKER_ENABLED=false` and `NOTIFICATION_SCHEDULER_ENABLED=false` on API instances when the separate worker process is enabled.
+Set these values on both the API and worker deployments. The worker needs the same database, email, and Cloudinary values because it drains the outbox. When a separate worker is enabled, set `EMAIL_WORKER_ENABLED=false` and `NOTIFICATION_SCHEDULER_ENABLED=false` on API instances and leave them enabled on the worker.
 
 ```text
 NODE_ENV=production
 PERSISTENCE_MODE=prisma
 DATABASE_URL=<managed-postgres-tls-url>
-FRONTEND_ORIGIN=https://www.example.com
-API_PUBLIC_ORIGIN=https://api.example.com/api/v1
+FRONTEND_ORIGIN=https://camera-rental-fe-six.vercel.app
+API_PUBLIC_ORIGIN=https://camera-rental-api.example.com/api/v1
 ADMIN_PASSWORD_HASH=<scrypt$...>
 
-EMAIL_PROVIDER=brevo
-EMAIL_FROM=Camera Rental <hello@mail.example.com>
-EMAIL_REPLY_TO=support@example.com
-BREVO_API_KEY=<secret-manager-value>
+EMAIL_PROVIDER=resend
+EMAIL_FROM=Camera Rental <bookings@mail.example.com>
+EMAIL_REPLY_TO=staff@example.com
+RESEND_API_KEY=<secret-manager-value>
 EMAIL_TIMEOUT_MS=10000
 EMAIL_MAX_ATTEMPTS=5
 
-STORAGE_PROVIDER=s3
-S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-S3_REGION=auto
-S3_BUCKET=camera-rental-prod-<short-id>
-S3_ACCESS_KEY_ID=<secret-manager-value>
-S3_SECRET_ACCESS_KEY=<secret-manager-value>
-S3_PUBLIC_BASE_URL=https://media.example.com
-S3_FORCE_PATH_STYLE=false
+STORAGE_PROVIDER=cloudinary
+CLOUDINARY_CLOUD_NAME=<cloud-name>
+CLOUDINARY_API_KEY=<api-key>
+CLOUDINARY_API_SECRET=<api-secret>
+# Optional; omit to use the default res.cloudinary.com delivery URL.
+CLOUDINARY_PUBLIC_BASE_URL=
+STORAGE_UPLOAD_EXPIRY_SECONDS=900
+STORAGE_MAX_UPLOAD_BYTES=10485760
 ```
 
-Generate the admin verifier locally and discard the plaintext password after storing the verifier:
+The frontend deployment only needs `NEXT_PUBLIC_API_URL=https://camera-rental-api.example.com/api/v1`. Never prefix Cloudinary, Resend, database, or admin secrets with `NEXT_PUBLIC_`.
 
-```bash
-pnpm run auth:hash -- '<temporary-admin-password>'
-```
+## 4. Vercel and API deployment settings
 
-## 6. Validate before deployment
+1. In the Vercel project, open **Settings → Environment Variables**, select **Production**, and set `NEXT_PUBLIC_API_URL` to the API origin above. Redeploy after saving.
+2. In the API host, add the API/worker values from the table above to the **Production** environment. Use the platform's secret/reference fields for `DATABASE_URL`, `ADMIN_PASSWORD_HASH`, `RESEND_API_KEY`, and `CLOUDINARY_API_SECRET`.
+3. Configure the API start command to run the compiled Nest entrypoint and configure the worker as a separate process using the repository's worker entrypoint. Both processes must use the same migration version and database.
+4. Set the API CORS/origin value to the exact Vercel URL, including `https://` and no trailing slash. If the Vercel project later receives a custom domain, update `FRONTEND_ORIGIN` and redeploy.
 
-From `camera-rental-be`, inject the secret-manager values into the release job and run:
+## 5. Browser-only validation before opening traffic
 
-```bash
-pnpm run config:validate:production
-pnpm run db:migrate:deploy
-```
+Use the hosting dashboards and browser, not a local CLI, for this checklist:
 
-The configuration check fails closed unless Prisma persistence, HTTPS origins, an scrypt admin verifier, `EMAIL_PROVIDER=brevo` with `BREVO_API_KEY`, and S3-compatible storage values are present. It never prints secrets.
+1. Confirm the API health endpoint returns a live response and the readiness endpoint reports the PostgreSQL dependency as connected.
+2. Sign in to the admin UI, create or open a disposable equipment record, and upload one JPEG under 10 MB. The browser should send a multipart `POST` to `api.cloudinary.com`; the API should never receive the image bytes.
+3. Confirm the equipment image appears at the `res.cloudinary.com` URL returned by the API, then remove the test image. Cloudinary deletion uses the signed destroy API and requests CDN invalidation.
+4. Submit one inquiry and one booking request using an internal mailbox. After the worker cycle, confirm the email-delivery record is `SENT` and the recipient receives the message from the verified Resend domain.
+5. Archive the disposable equipment and cancel/close the synthetic request through supported admin flows. Keep the request IDs, Cloudinary public ID, and Resend message ID in the launch worksheet; never record secrets.
 
-## 7. Direct-production smoke test
+If an email or upload fails, keep the booking state intact, inspect the API request ID and provider dashboard event, and let the outbox retry. Do not mark a delivery sent manually.
 
-Record request IDs, timestamps, provider message IDs, and the R2 object key in the release worksheet.
+## Guardrails
 
-1. Deploy one API instance with workers disabled.
-2. Run database migrations after taking a production backup.
-3. Check `GET /api/v1/health` and `GET /api/v1/health/ready`; readiness must report `connected`.
-4. Use an internal mailbox and synthetic/archivable equipment record to submit one inquiry and one booking request.
-5. Start the worker and check `GET /health/worker`.
-6. Confirm the queued email becomes `SENT` and save the Brevo `messageId` from the admin email-delivery record/log evidence.
-7. From the admin UI, presign an image upload, upload the bytes directly to the returned URL with `Content-Type`, and verify the object through `https://media.example.com/...`.
-8. Remove the test image and archive/cancel the synthetic records using supported application flows.
-9. If the email or storage check fails, leave the booking state intact, inspect the request ID, and allow the outbox retry; do not mark an email sent manually.
-
-## Free-tier guardrails
-
-- R2's free allowance is monthly and usage-based; configure billing alerts even if expected usage is below the free tier.
-- Brevo's free plan is capped at 300 emails per day. Alert on queued/failed counts before reaching the cap.
-- Keep image uploads constrained to the existing JPEG/PNG/WebP and size limits.
-- Never use `r2.dev` as the production media URL.
-- Rotate provider keys if they appear in a log, shell history, ticket, or chat message.
+- Cloudinary's public delivery URL is the media domain for this application; Vercel's default hostname does not need to be registered with Cloudinary.
+- Keep the Cloudinary API secret and Resend API key on the API/worker only; rotate both if they appear in logs, tickets, browser code, or chat.
+- Keep the existing JPEG/PNG/WebP and 10 MB browser limits. Cloudinary usage is billed/limited by the selected product plan, so configure account alerts.
+- There is one direct production environment. Use disposable records and an isolated database restore target for verification rather than a standing staging service.

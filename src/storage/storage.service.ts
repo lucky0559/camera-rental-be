@@ -3,7 +3,7 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { join, normalize, relative, resolve, sep } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { CompleteUploadInput, ObjectStorage, PresignedUpload, StoredObject } from "./storage.types";
 
 const SUPPORTED_CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -201,6 +201,100 @@ export class S3ObjectStorage implements ObjectStorage {
   }
 }
 
+/**
+ * Cloudinary direct-upload adapter.
+ *
+ * The API signs a short-lived browser POST without ever proxying image bytes or
+ * exposing the Cloudinary API secret. The resulting public ID is the storage
+ * key persisted with the equipment image record.
+ */
+@Injectable()
+export class CloudinaryObjectStorage implements ObjectStorage {
+  private readonly cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+  private readonly apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+  private readonly apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
+  private readonly publicBaseUrl = process.env.CLOUDINARY_PUBLIC_BASE_URL?.trim().replace(/\/$/, "") || undefined;
+  private readonly expiresInSeconds = Math.min(uploadExpirySeconds(), 3600);
+
+  async presignUpload(input: { equipmentId: string; contentType: string }): Promise<PresignedUpload> {
+    this.assertConfigured();
+    assertContentType(input.contentType);
+    const uploadId = randomUUID();
+    const storageKey = `equipment/${safeSegment(input.equipmentId)}/${uploadId}`;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = cloudinarySignature({ public_id: storageKey, timestamp }, this.apiSecret!);
+    return {
+      uploadId,
+      storageKey,
+      uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(this.cloudName!)}/image/upload`,
+      expiresInSeconds: this.expiresInSeconds,
+      contentType: input.contentType,
+      uploadMethod: "POST",
+      uploadFields: {
+        api_key: this.apiKey!,
+        public_id: storageKey,
+        timestamp: String(timestamp),
+        signature
+      }
+    };
+  }
+
+  async completeUpload(_input: CompleteUploadInput): Promise<{ storageKey: string }> {
+    throw new ConflictException({ code: "DIRECT_UPLOAD_REQUIRED", message: "Upload directly to the Cloudinary URL returned by presign." });
+  }
+
+  async remove(storageKey: string): Promise<void> {
+    this.assertConfigured();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const invalidate = "true";
+    const signature = cloudinarySignature({ invalidate, public_id: storageKey, timestamp }, this.apiSecret!);
+    const body = new URLSearchParams({
+      api_key: this.apiKey!,
+      invalidate,
+      public_id: storageKey,
+      timestamp: String(timestamp),
+      signature
+    });
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(this.cloudName!)}/image/destroy`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body
+    });
+    if (!response.ok) {
+      throw new ServiceUnavailableException({ code: "STORAGE_DELETE_FAILED", message: "Cloudinary could not delete the image." });
+    }
+  }
+
+  publicUrl(storageKey: string): string {
+    const base = this.publicBaseUrl ?? `https://res.cloudinary.com/${encodeURIComponent(this.cloudName ?? "")}/image/upload/f_auto,q_auto`;
+    return `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
+  async read(storageKey: string): Promise<StoredObject> {
+    this.assertConfigured();
+    const response = await fetch(this.publicUrl(storageKey));
+    if (!response.ok) throw new NotFoundException({ code: "MEDIA_NOT_FOUND", message: "The image was not found." });
+    return {
+      body: Buffer.from(await response.arrayBuffer()),
+      contentType: response.headers.get("content-type") ?? CONTENT_TYPE_BY_EXTENSION[extensionFor(storageKey)] ?? "application/octet-stream"
+    };
+  }
+
+  isReady(): boolean {
+    return Boolean(this.cloudName && this.apiKey && this.apiSecret);
+  }
+
+  providerName(): "cloudinary" {
+    return "cloudinary";
+  }
+
+  private assertConfigured(): void {
+    if (!this.isReady()) {
+      throw new ServiceUnavailableException({ code: "STORAGE_NOT_CONFIGURED", message: "CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET must be configured when STORAGE_PROVIDER=cloudinary." });
+    }
+  }
+}
+
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -214,6 +308,14 @@ function safeSegment(value: string): string {
 
 function extensionFor(storageKey: string): string {
   return storageKey.split(".").pop()?.toLowerCase() ?? "";
+}
+
+function cloudinarySignature(parameters: Record<string, string | number>, apiSecret: string): string {
+  const serialized = Object.entries(parameters)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, value]) => `${name}=${value}`)
+    .join("&");
+  return createHash("sha1").update(`${serialized}${apiSecret}`).digest("hex");
 }
 
 async function bodyToBuffer(body: unknown): Promise<Buffer> {

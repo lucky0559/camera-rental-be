@@ -1,91 +1,77 @@
 # Camera Rental direct-production launch worksheet
 
-Use this worksheet for the first real production deployment. There is no standing staging environment in this release path. It contains placeholders only; put secrets in the production hosting provider's secret manager, never in `.env`, Git, or chat. For provider setup details, use [`PRODUCTION-PROVIDERS.md`](PRODUCTION-PROVIDERS.md).
+Use this worksheet for the first real production deployment. There is no standing staging environment in this release path. Put secrets in the hosting provider's production secret manager, never in `.env`, Git, or chat. For dashboard-only account instructions, use [`PRODUCTION-PROVIDERS.md`](PRODUCTION-PROVIDERS.md).
 
 ## 1. Values to decide
 
 | Value | Production value | Where it goes |
 |---|---|---|
-| Frontend origin | `https://www.example.com` | `FRONTEND_ORIGIN`, frontend hosting env |
-| API origin | `https://api.example.com` | `API_PUBLIC_ORIGIN`, backend hosting env |
+| Frontend origin | `https://camera-rental-fe-six.vercel.app` | `FRONTEND_ORIGIN`, Vercel/API settings |
+| API origin | `https://camera-rental-api.example.com` | `API_PUBLIC_ORIGIN`, backend settings |
 | Database URL | Managed Postgres TLS URL | `DATABASE_URL` secret |
-| R2 S3 endpoint | `https://ACCOUNT_ID.r2.cloudflarestorage.com` | `S3_ENDPOINT` |
-| R2 region | `auto` | `S3_REGION` |
-| R2 bucket | `camera-rental-prod-ACCOUNT` | `S3_BUCKET` |
-| Public media base | R2 custom HTTPS domain | `S3_PUBLIC_BASE_URL` |
-| Brevo sending domain | `mail.example.com` | authenticated DNS + `EMAIL_FROM` |
+| Cloudinary cloud name | `<cloud-name>` | `CLOUDINARY_CLOUD_NAME` |
+| Cloudinary API key | `<api-key>` | `CLOUDINARY_API_KEY` |
+| Cloudinary API secret | `<api-secret>` | `CLOUDINARY_API_SECRET` secret |
+| Public media base | `res.cloudinary.com` default or an intentional HTTPS base | optional `CLOUDINARY_PUBLIC_BASE_URL` |
+| Resend sending domain | `mail.example.com` | authenticated DNS + `EMAIL_FROM` |
 | Admin bootstrap verifier | generated `scrypt$...` value | `ADMIN_PASSWORD_HASH` secret |
 
-## 2. Production Cloudflare R2 setup
+## 2. Cloudinary dashboard checklist
 
-Use one production R2 bucket for this release. Keep API credentials limited to that bucket and expose only intended equipment images through an R2 custom HTTPS domain. Do not use the `r2.dev` development URL for production.
+1. In [Cloudinary Console](https://console.cloudinary.com/), select the production product environment.
+2. In **Settings → Product environment → API Keys**, copy cloud name, API key, and API secret to the API and worker secret settings.
+3. Do not create an unsigned upload preset for this app. The backend signs each admin upload and the browser posts directly to Cloudinary.
+4. Leave `CLOUDINARY_PUBLIC_BASE_URL` empty unless a custom delivery base is intentionally configured. The default URL is `https://res.cloudinary.com/<cloud-name>/image/upload/f_auto,q_auto/...`.
 
-1. Create the bucket in the Cloudflare R2 dashboard and note the Account ID.
-2. Create an R2 API token with Object Read & Write scoped only to this bucket; store the Access Key ID and Secret Access Key in the production secret manager.
-3. Connect a custom domain such as `media.example.com` under the bucket's Settings; set `S3_PUBLIC_BASE_URL` to that domain.
-4. Apply `ops/r2-cors.example.json` in the bucket's CORS Policy JSON editor after replacing its example origin with the exact production frontend origin(s).
-5. Configure lifecycle rules for abandoned uploads and old objects according to the retention policy.
+## 3. Resend dashboard checklist
 
-The frontend upload flow sends a browser `PUT` with `Content-Type`, so the R2 CORS rule must allow the exact production origin and that header. The API registers the object only after the upload succeeds.
+1. In [Resend](https://resend.com/), open **Domains → Add Domain** and add `mail.example.com` (or another domain you control).
+2. Add every SPF, DKIM, and recommended DMARC record Resend displays at your DNS provider. Keep one SPF record for the domain.
+3. Verify the domain in Resend, then create a sending API key under **API Keys** and store it as `RESEND_API_KEY` on the API and worker.
+4. Set `EMAIL_FROM` to an address on the verified domain and `EMAIL_REPLY_TO` to the staff mailbox.
 
-## 3. Production Brevo setup
+## 4. Backend and frontend variables
 
-1. Add a dedicated production sending subdomain, such as `mail.example.com`, to Brevo.
-2. Add every Brevo code, DKIM, and DMARC record shown by Brevo and wait for the domain to become authenticated.
-3. Create a Brevo API key; copy it once into the production secret manager as `BREVO_API_KEY`.
-4. Set `EMAIL_FROM` to an address on the authenticated domain, for example `Camera Rental <hello@mail.example.com>`, and set `EMAIL_REPLY_TO` to the staff reply mailbox.
-5. Send one controlled production message to an internal test mailbox and record the Brevo `messageId`. Do not send customer-facing mail until the smoke check and rollback decision are recorded.
-
-## 4. Backend service variables
-
-Set these on both the API and worker, unless noted otherwise:
+Set these on both API and worker unless noted. With a separate worker, disable API workers and enable them only on the worker.
 
 ```text
 NODE_ENV=production
 PERSISTENCE_MODE=prisma
 DATABASE_URL=<managed-postgres-tls-url>
-FRONTEND_ORIGIN=https://www.example.com
-API_PUBLIC_ORIGIN=https://api.example.com/api/v1
+FRONTEND_ORIGIN=https://camera-rental-fe-six.vercel.app
+API_PUBLIC_ORIGIN=https://camera-rental-api.example.com/api/v1
 ADMIN_PASSWORD_HASH=<scrypt$...>
-EMAIL_PROVIDER=brevo
-EMAIL_FROM=Camera Rental <hello@mail.example.com>
-EMAIL_REPLY_TO=support@example.com
-BREVO_API_KEY=<secret-manager-value>
-STORAGE_PROVIDER=s3
-S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
-S3_BUCKET=<production-r2-bucket>
-S3_REGION=auto
-S3_PUBLIC_BASE_URL=https://media.example.com
-S3_FORCE_PATH_STYLE=false
+
+EMAIL_PROVIDER=resend
+EMAIL_FROM=Camera Rental <bookings@mail.example.com>
+EMAIL_REPLY_TO=staff@example.com
+RESEND_API_KEY=<secret-manager-value>
+
+STORAGE_PROVIDER=cloudinary
+CLOUDINARY_CLOUD_NAME=<cloud-name>
+CLOUDINARY_API_KEY=<api-key>
+CLOUDINARY_API_SECRET=<secret-manager-value>
+CLOUDINARY_PUBLIC_BASE_URL=
+STORAGE_UPLOAD_EXPIRY_SECONDS=900
+STORAGE_MAX_UPLOAD_BYTES=10485760
+
 EMAIL_WORKER_ENABLED=false
 NOTIFICATION_SCHEDULER_ENABLED=false
 WORKER_HEALTH_PORT=8080
 ```
 
-The API should keep `EMAIL_WORKER_ENABLED=false` and `NOTIFICATION_SCHEDULER_ENABLED=false` when the separate worker service is enabled. Set `WORKER_HEALTH_PORT` only on the worker if the platform exposes a separate health port. Run the fail-closed check after secrets are injected:
-
-```bash
-pnpm run config:validate:production
-```
-
-Generate the bootstrap verifier locally and discard the plaintext password after setting it in the secret manager:
-
-```bash
-pnpm run auth:hash -- '<temporary-admin-password>'
-```
+On Vercel, set only `NEXT_PUBLIC_API_URL=https://camera-rental-api.example.com/api/v1` in the **Production** environment. Do not expose provider secrets through `NEXT_PUBLIC_*` variables.
 
 ## 5. Direct production release and evidence sequence
 
-1. Push both repositories to their remotes and configure frozen-lockfile builds.
-2. Provision the production database, R2 bucket/custom domain, Brevo domain, and secret-manager entries. Run `pnpm run config:validate:production` before deploying.
-3. Take a production database backup and record its identifier before the first migration.
-4. Deploy one backend instance with workers disabled, then run `pnpm run db:migrate:deploy` as a controlled release step. Do not run `prisma migrate dev` in production.
-5. Check `GET /api/v1/health` and `GET /api/v1/health/ready`; verify the readiness payload reports `connected`.
-6. Run a controlled production smoke flow using a designated internal test mailbox and synthetic/archivable equipment record: catalog, pricing, availability, booking, inquiry, admin approval, pickup, return, settings, availability-block create/update/delete, and queued outbox checks. Use fresh idempotency keys and record every request ID.
-7. Start the worker deployment. Check `GET /health/worker` and confirm one scheduler/delivery cycle completes; a second worker should report a skipped cycle rather than duplicate delivery.
-8. Validate one real Brevo delivery and one R2 presigned upload. Confirm the uploaded object is readable through the configured HTTPS custom domain, then remove the test object and archive/cancel the synthetic records through supported application flows.
-9. Deploy the frontend with `NEXT_PUBLIC_API_URL` set to the production API origin, then monitor readiness, error rate, email failures, and storage failures during the initial traffic window.
-10. Attach all request IDs, provider IDs, object keys, backup IDs, timestamps, test output, and warnings to the production release record.
+1. Push the frontend and backend repositories and configure frozen-lockfile builds in their hosting dashboards.
+2. Add the production values above to API/worker secret settings; the release job must fail if the production configuration check reports missing values.
+3. Take a database backup, apply the checked-in migrations, and verify API health/readiness from the hosting dashboard.
+4. Run a controlled smoke flow with an internal mailbox and disposable equipment/request: catalog, pricing, availability, booking, inquiry, admin approval, pickup/return, settings, availability blocks, and queued email.
+5. Start the worker, verify `/health/worker`, and confirm a single scheduler/delivery cycle completes.
+6. Upload one JPEG under 10 MB from the admin UI. Confirm the browser makes a multipart `POST` to Cloudinary, the image loads from `res.cloudinary.com`, then remove the test image and record its public ID.
+7. Confirm the internal mailbox receives the Resend message and record the provider message ID. Archive/cancel all synthetic records.
+8. Deploy or redeploy the Vercel frontend with the API URL and monitor readiness, HTTP errors, email failures, and Cloudinary upload/delete failures.
 
 ## Evidence record
 
@@ -97,13 +83,13 @@ pnpm run auth:hash -- '<temporary-admin-password>'
 | Public booking + inquiry | ☐ |  |  |  |
 | Admin transitions | ☐ |  |  |  |
 | Worker health + lease | ☐ |  |  |  |
-| Brevo delivery | ☐ |  |  |  |
-| R2 presign/upload/public read/delete | ☐ |  |  |  |
+| Resend delivery | ☐ |  |  |  |
+| Cloudinary upload/public read/delete | ☐ |  |  |  |
 | Backup/restore to disposable database | ☐ |  |  |  |
 | Rollback decision recorded | ☐ |  |  |  |
 
 ## Safety notes
 
-- Never paste `DATABASE_URL`, `BREVO_API_KEY`, R2 access keys, or the plaintext admin password into this file.
-- Use a provider-native production snapshot or `pg_dump` before migrations; restore it only into a disposable isolated database for verification, not a permanent staging service.
-- A successful local run is not production evidence; retain the provider response, request ID, and timestamp for each production check.
+- Never paste `DATABASE_URL`, `RESEND_API_KEY`, `CLOUDINARY_API_SECRET`, or the plaintext admin password into this file.
+- A Vercel default hostname is a valid `FRONTEND_ORIGIN`; Cloudinary's default delivery hostname is the media URL, so no custom media domain is required.
+- Use a disposable isolated database restore target for verification instead of a permanent staging service.

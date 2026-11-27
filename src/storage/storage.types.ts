@@ -4,6 +4,10 @@ export interface PresignedUpload {
   uploadUrl: string;
   expiresInSeconds: number;
   contentType: string;
+  /** Direct-upload method; legacy providers default to PUT. */
+  uploadMethod?: "PUT" | "POST";
+  /** Form fields required by a direct POST upload provider. */
+  uploadFields?: Record<string, string>;
 }
 
 export interface CompleteUploadInput {
@@ -25,7 +29,7 @@ export interface ObjectStorage {
   publicUrl(storageKey: string): string;
   read(storageKey: string): Promise<StoredObject>;
   isReady(): boolean;
-  providerName(): "local" | "s3";
+  providerName(): "local" | "s3" | "cloudinary";
 }
 
 export const OBJECT_STORAGE = "OBJECT_STORAGE";

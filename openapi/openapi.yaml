@@ -514,7 +514,7 @@ paths:
     put:
       tags: [media]
       summary: Complete a local development image upload
-      description: Only the local storage provider accepts this API upload. S3 clients upload directly to the presigned URL.
+      description: Only the local storage provider accepts this API upload. Cloudinary and legacy S3 clients upload directly to the provider URL returned by presign.
       parameters:
         - $ref: '#/components/parameters/Id'
         - in: path
@@ -1542,6 +1542,10 @@ components:
             uploadUrl: { type: string, format: uri }
             expiresInSeconds: { type: integer, minimum: 60, maximum: 3600 }
             contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+            uploadMethod: { type: string, enum: [PUT, POST] }
+            uploadFields:
+              type: object
+              additionalProperties: { type: string }
     RegisterImageRequest:
       type: object
       required: [storageKey, altText]

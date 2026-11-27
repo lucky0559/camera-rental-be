@@ -10,10 +10,14 @@ if (emailProvider !== "resend" && emailProvider !== "brevo") errors.push("EMAIL_
 if (!env.EMAIL_FROM?.includes("@")) errors.push("EMAIL_FROM must contain a sender address");
 if (emailProvider === "resend" && !env.RESEND_API_KEY?.trim()) errors.push("RESEND_API_KEY is required when EMAIL_PROVIDER=resend");
 if (emailProvider === "brevo" && !env.BREVO_API_KEY?.trim()) errors.push("BREVO_API_KEY is required when EMAIL_PROVIDER=brevo");
-if (env.STORAGE_PROVIDER !== "s3") errors.push("STORAGE_PROVIDER must be s3");
-if (!env.S3_BUCKET?.trim()) errors.push("S3_BUCKET is required");
-if (!env.S3_REGION?.trim()) errors.push("S3_REGION is required");
-if (!isHttps(env.S3_PUBLIC_BASE_URL)) errors.push("S3_PUBLIC_BASE_URL must be an HTTPS URL");
+const storageProvider = env.STORAGE_PROVIDER?.trim().toLowerCase();
+if (storageProvider !== "cloudinary") errors.push("STORAGE_PROVIDER must be cloudinary");
+if (storageProvider === "cloudinary") {
+  if (!env.CLOUDINARY_CLOUD_NAME?.trim()) errors.push("CLOUDINARY_CLOUD_NAME is required");
+  if (!env.CLOUDINARY_API_KEY?.trim()) errors.push("CLOUDINARY_API_KEY is required");
+  if (!env.CLOUDINARY_API_SECRET?.trim()) errors.push("CLOUDINARY_API_SECRET is required");
+  if (env.CLOUDINARY_PUBLIC_BASE_URL && !isHttps(env.CLOUDINARY_PUBLIC_BASE_URL)) errors.push("CLOUDINARY_PUBLIC_BASE_URL must be an HTTPS URL when provided");
+}
 
 if (errors.length) {
   console.error(`Production configuration invalid:\n- ${errors.join("\n- ")}`);

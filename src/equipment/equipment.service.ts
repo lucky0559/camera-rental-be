@@ -69,6 +69,12 @@ const INITIAL_IDS: Record<string, string> = {
   "sigma-24-70-art": "equipment_sigma_2470"
 };
 
+const STORAGE_KEY_PATTERN = /^equipment\/([a-zA-Z0-9_-]+)\/([0-9a-f-]+)(?:\.(jpg|png|webp))?$/;
+
+function safeStorageSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) || "equipment";
+}
+
 @Injectable()
 export class EquipmentService {
   private readonly equipment = new Map<string, EquipmentRecord>();
@@ -215,7 +221,8 @@ export class EquipmentService {
   addImage(id: string, input: { storageKey: string; altText: string; sortOrder?: number; isCover?: boolean }, expectedVersion?: number): EquipmentImageRecord {
     const item = this.findById(id);
     this.assertVersion(item, expectedVersion);
-    if (!/^equipment\/[a-zA-Z0-9_-]+\/[0-9a-f-]+\.(jpg|png|webp)$/.test(input.storageKey)) {
+    const storageKeyMatch = STORAGE_KEY_PATTERN.exec(input.storageKey);
+    if (!storageKeyMatch || storageKeyMatch[1] !== safeStorageSegment(id)) {
       throw new ConflictException({ code: "STORAGE_KEY_INVALID", message: "Images must use a key returned by the presign endpoint." });
     }
     const images = this.images.get(id) ?? [];

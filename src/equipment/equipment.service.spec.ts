@@ -31,4 +31,19 @@ describe("EquipmentService", () => {
       altText: "Unexpected image"
     })).toThrow("Images must use a key returned by the presign endpoint.");
   });
+
+  it("accepts extensionless Cloudinary public IDs bound to the equipment", () => {
+    const image = new EquipmentService().addImage("equipment_sony_a7iv", {
+      storageKey: "equipment/equipment_sony_a7iv/123e4567-e89b-12d3-a456-426614174000",
+      altText: "Sony A7 IV front view"
+    });
+    expect(image.storageKey).not.toContain(".jpg");
+  });
+
+  it("rejects a valid-looking key issued for another equipment item", () => {
+    expect(() => new EquipmentService().addImage("equipment_sony_a7iv", {
+      storageKey: "equipment/equipment_fujifilm_xh2s/123e4567-e89b-12d3-a456-426614174000",
+      altText: "Wrong equipment"
+    })).toThrow("Images must use a key returned by the presign endpoint.");
+  });
 });

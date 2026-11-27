@@ -35,16 +35,19 @@ export class ResendEmailProvider implements EmailProvider {
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) throw new Error("RESEND_API_KEY is not configured.");
     const timeoutMs = Number(process.env.EMAIL_TIMEOUT_MS ?? 10_000);
+    const replyTo = process.env.EMAIL_REPLY_TO?.trim();
+    const body: Record<string, unknown> = {
+      from: process.env.EMAIL_FROM ?? "Camera Rental <onboarding@resend.dev>",
+      to: [message.to],
+      subject: message.subject,
+      text: message.text,
+      html: message.html
+    };
+    if (replyTo) body.reply_to = replyTo;
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        from: process.env.EMAIL_FROM ?? "Camera Rental <onboarding@resend.dev>",
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-        html: message.html
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 10_000)
     });
     if (!response.ok) throw new Error(`Resend returned HTTP ${response.status}.`);
